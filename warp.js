@@ -34,6 +34,13 @@ export function findWarpCli() {
   for (const dir of (env.PATH || env.Path || '').split(path.delimiter)) {
     if (dir) candidates.push(path.join(dir, 'warp-cli.exe'));
   }
+  // Linux (including WSL): warp-cli is in PATH or /usr/local/bin
+  if (env.PATH) {
+    candidates.push('warp-cli');
+    candidates.push('/usr/local/bin/warp-cli');
+    candidates.push('/usr/bin/warp-cli');
+    candidates.push('/snap/bin/warp-cli');
+  }
   for (const file of candidates) {
     try {
       if (fs.existsSync(file)) return file;
@@ -49,7 +56,7 @@ function runWarp(cli, args, timeoutMs = 60_000) {
     execFile(
       cli,
       ['--accept-tos', ...args],
-      { timeout: timeoutMs, windowsHide: true },
+      { timeout: timeoutMs, windowsHide: false },
       (err, stdout, stderr) => {
         const code = err ? (typeof err.code === 'number' ? err.code : -1) : 0;
         resolve({ ok: code === 0, code, output: `${stdout || ''}${stderr || ''}` });
@@ -75,54 +82,86 @@ export async function getWarpStatus() {
 
 // Download the WARP installer from Cloudflare and run it with a UAC prompt.
 export async function installWarp() {
-  if (process.platform !== 'win32') {
-    throw new Error('Cloudflare WARP can only be installed on Windows. Run this server on a Windows PC to use WARP.');
-  }
   if (findWarpCli()) return { already: true };
 
-  const url = 'https://downloads.cloudflareclient.com/v1/download/windows/ga';
-  const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(900_000) });
-  if (!res.ok) throw new Error(`Could not download the WARP installer (status ${res.status}).`);
-  const data = Buffer.from(await res.arrayBuffer());
-  if (data.length < 5_000_000) throw new Error('The WARP installer download was not valid.');
+  if (process.platform === 'win32') {
+    // Windows: download MSI and install with UAC prompt
+    const url = 'https://downloads.cloudflareclient.com/v1/download/windows/ga';
+    const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(900_000) });
+    if (!res.ok) throw new Error(`Could not download the WARP installer (status ${res.status}).`);
+    const data = Buffer.from(await res.arrayBuffer());
+    if (data.length < 5_000_000) throw new Error('The WARP installer download was not valid.');
 
-  const tempDir = process.env.TEMP || process.env.LOCALAPPDATA || '.';
-  const msi = path.join(tempDir, 'Cloudflare_WARP.msi');
-  fs.writeFileSync(msi, data);
+    const tempDir = process.env.TEMP || process.env.LOCALAPPDATA || '.';
+    const msi = path.join(tempDir, 'Cloudflare_WARP.msi');
+    fs.writeFileSync(msi, data);
 
-  try {
+    try {
+      await new Promise((resolve, reject) => {
+        const ps = [
+          `$p = Start-Process -FilePath msiexec.exe -ArgumentList '/i "${msi}" /qn /norestart' -Verb RunAs -Wait -PassThru`,
+          'exit $p.ExitCode',
+        ].join('; ');
+        execFile(
+          'powershell.exe',
+          ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ps],
+          { timeout: 900_000, windowsHide: false },
+          (err, stdout, stderr) => {
+            if (err) {
+              const exitCode = typeof err.code === 'number' ? err.code : -1;
+              reject(new Error(`WARP installation failed (exit ${exitCode}). Approve the admin prompt and try again.`));
+              return;
+            }
+            resolve(`${stdout || ''}${stderr || ''}`);
+          }
+        );
+      });
+    } finally {
+      try {
+        fs.unlinkSync(msi);
+      } catch {
+        // Ignore cleanup errors.
+      }
+    }
+
+    for (let i = 0; i < 20; i += 1) {
+      if (findWarpCli()) return { installed: true };
+      await sleep(1000);
+    }
+    throw new Error('WARP installed, but warp-cli.exe was not found. Restart the computer and try again.');
+  } else if (process.platform === 'linux') {
+    // Linux: install via apt-get (requires sudo)
+    const installCmd = [
+      'curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor --output /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg',
+      'echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list',
+      'sudo apt-get update -qq',
+      'sudo apt-get install -y cloudflare-warp',
+    ].join(' && ');
+
     await new Promise((resolve, reject) => {
-      const ps = [
-        `$p = Start-Process -FilePath msiexec.exe -ArgumentList '/i "${msi}" /qn /norestart' -Verb RunAs -Wait -PassThru`,
-        'exit $p.ExitCode',
-      ].join('; ');
       execFile(
-        'powershell.exe',
-        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ps],
+        'bash',
+        ['-c', installCmd],
         { timeout: 900_000, windowsHide: false },
         (err, stdout, stderr) => {
           if (err) {
             const exitCode = typeof err.code === 'number' ? err.code : -1;
-            reject(new Error(`WARP installation failed (exit ${exitCode}). Approve the admin prompt and try again.`));
+            reject(new Error(`WARP installation failed (exit ${exitCode}). ${stderr || err.message}. Make sure you have sudo access.`));
             return;
           }
           resolve(`${stdout || ''}${stderr || ''}`);
         }
       );
     });
-  } finally {
-    try {
-      fs.unlinkSync(msi);
-    } catch {
-      // Ignore cleanup errors.
-    }
-  }
 
-  for (let i = 0; i < 20; i += 1) {
-    if (findWarpCli()) return { installed: true };
-    await sleep(1000);
+    for (let i = 0; i < 20; i += 1) {
+      if (findWarpCli()) return { installed: true };
+      await sleep(1000);
+    }
+    throw new Error('WARP installed, but warp-cli was not found. Run "warp-cli --version" in a terminal to check.');
+  } else {
+    throw new Error('Cloudflare WARP can only be installed on Windows or Linux.');
   }
-  throw new Error('WARP installed, but warp-cli.exe was not found. Restart the computer and try again.');
 }
 
 export async function connectWarp() {
