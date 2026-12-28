@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "example": {
+      "command": "node",
+      "args": ["C:\\path\\to\\your-mcp-server.js"],
+      "env": {}
+    },
+    "remote-example": {
+      "url": "https://your-mcp-server.example/mcp",
+      "headers": {}
+    }
+  }
+}
