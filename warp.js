@@ -75,6 +75,9 @@ export async function getWarpStatus() {
 
 // Download the WARP installer from Cloudflare and run it with a UAC prompt.
 export async function installWarp() {
+  if (process.platform !== 'win32') {
+    throw new Error('Cloudflare WARP can only be installed on Windows. Run this server on a Windows PC to use WARP.');
+  }
   if (findWarpCli()) return { already: true };
 
   const url = 'https://downloads.cloudflareclient.com/v1/download/windows/ga';
@@ -96,10 +99,11 @@ export async function installWarp() {
       execFile(
         'powershell.exe',
         ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ps],
-        { timeout: 900_000, windowsHide: true },
+        { timeout: 900_000, windowsHide: false },
         (err, stdout, stderr) => {
           if (err) {
-            reject(new Error('WARP installation failed. Approve the admin prompt and try again.'));
+            const exitCode = typeof err.code === 'number' ? err.code : -1;
+            reject(new Error(`WARP installation failed (exit ${exitCode}). Approve the admin prompt and try again.`));
             return;
           }
           resolve(`${stdout || ''}${stderr || ''}`);
