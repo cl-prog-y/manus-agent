@@ -385,8 +385,10 @@ async function listModels() {
     return modelCache.list;
   }
   try {
+    const headers = {};
+    if (AI_API_KEY) headers.Authorization = `Bearer ${AI_API_KEY}`;
     const res = await providerRequest(`${AI_BASE_URL}/models`, {
-      headers: { Authorization: `Bearer ${AI_API_KEY}` },
+      headers,
       timeoutMs: 20_000,
     });
     if (res.status < 200 || res.status >= 300) throw new Error(`status ${res.status}`);
@@ -411,12 +413,11 @@ async function callModel(messages, { model = AI_MODEL, timeoutMs = STAGE_TIMEOUT
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     let retry = false;
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (AI_API_KEY) headers.Authorization = `Bearer ${AI_API_KEY}`;
       const res = await providerRequest(`${AI_BASE_URL}/chat/completions`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${AI_API_KEY}`,
-        },
+        headers,
         body: JSON.stringify({ model, messages }),
         timeoutMs,
       });
@@ -464,12 +465,11 @@ async function callModelRaw(
     try {
       const payload = { model, messages };
       if (tools) payload.tools = tools;
+      const headers = { 'Content-Type': 'application/json' };
+      if (AI_API_KEY) headers.Authorization = `Bearer ${AI_API_KEY}`;
       const res = await providerRequest(`${AI_BASE_URL}/chat/completions`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${AI_API_KEY}`,
-        },
+        headers,
         body: JSON.stringify(payload),
         timeoutMs,
       });
@@ -668,7 +668,7 @@ function resolveWorkspacePath(rel) {
 // Manus agent task. The answer is a stream of JSON lines (events):
 // status, plan, tool_start, tool_end, final, error.
 async function handleAgent(req, res) {
-  if (!AI_API_KEY) {
+  if (!AI_API_KEY && !AI_BASE_URL) {
     sendJson(res, 503, {
       error:
         'The server has no AI API key. Add GEMINI_API_KEY or ARENA_API_KEY to the .env file, then restart the server.',
@@ -698,10 +698,16 @@ async function handleAgent(req, res) {
   let model = AI_MODEL;
   if (parsed?.model !== undefined && parsed?.model !== null && parsed?.model !== '') {
     const wanted = typeof parsed.model === 'string' ? parsed.model.trim() : '';
-    const models = await listModels();
-    if (!wanted || !/^[A-Za-z0-9._:\/~-]{1,120}$/.test(wanted) || !models.includes(wanted)) {
+    if (!wanted || !/^[A-Za-z0-9._:\/~-]{1,120}$/.test(wanted)) {
       sendJson(res, 400, { error: 'That model is not available.' });
       return;
+    }
+    if (AI_API_KEY) {
+      const models = await listModels();
+      if (!models.includes(wanted)) {
+        sendJson(res, 400, { error: 'That model is not available.' });
+        return;
+      }
     }
     model = wanted;
   }
@@ -756,7 +762,7 @@ async function handleAgent(req, res) {
 }
 
 async function handleChat(req, res) {
-  if (!AI_API_KEY) {
+  if (!AI_API_KEY && !AI_BASE_URL) {
     sendJson(res, 503, {
       error:
         'The server has no AI API key. Add GEMINI_API_KEY or ARENA_API_KEY to the .env file, then restart the server.',
@@ -782,10 +788,16 @@ async function handleChat(req, res) {
   let model = AI_MODEL;
   if (parsed?.model !== undefined && parsed.model !== null && parsed.model !== '') {
     const wanted = typeof parsed.model === 'string' ? parsed.model.trim() : '';
-    const models = await listModels();
-    if (!wanted || !/^[A-Za-z0-9._:\/~-]{1,120}$/.test(wanted) || !models.includes(wanted)) {
+    if (!wanted || !/^[A-Za-z0-9._:\/~-]{1,120}$/.test(wanted)) {
       sendJson(res, 400, { error: 'That model is not available.' });
       return;
+    }
+    if (AI_API_KEY) {
+      const models = await listModels();
+      if (!models.includes(wanted)) {
+        sendJson(res, 400, { error: 'That model is not available.' });
+        return;
+      }
     }
     model = wanted;
   }
