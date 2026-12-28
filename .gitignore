@@ -6,3 +6,4 @@ workspace/
 ManusAgent.apk
 *.log
 .DS_Store
+# force rebuild
