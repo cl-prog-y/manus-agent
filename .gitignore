@@ -1,0 +1,8 @@
+node_modules/
+.env
+*.apk
+android/
+workspace/
+ManusAgent.apk
+*.log
+.DS_Store

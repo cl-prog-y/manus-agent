@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Manus Agent</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app" id="app">
+    <aside id="computer" class="computer" hidden>
+      <div class="computer-head">
+        <div class="computer-title">
+          <h2>Manus's Computer</h2>
+          <p id="computer-status">Ready.</p>
+        </div>
+        <button id="sidebar-close" class="icon-btn" type="button" title="Hide sidebar" aria-label="Hide sidebar">«</button>
+      </div>
+
+      <div class="side-controls">
+        <div class="side-controls-row">
+          <select id="mode" class="model-select side-select" aria-label="Mode" title="Mode">
+            <option value="agent">Manus agent</option>
+            <option value="swarm">Swarm chat</option>
+          </select>
+          <button id="new-chat" class="new-chat side-new-chat" type="button">New chat</button>
+        </div>
+        <select id="model" class="model-select side-select" aria-label="Model" title="Model" hidden></select>
+        <p class="status side-status" id="status">Ask anything. Answers come from the AI API.</p>
+        <p class="status side-status" id="swarm-note" hidden>Swarm chat is on. Sections show in Manus agent mode.</p>
+      </div>
+
+      <nav class="side-tabs" role="tablist" aria-label="Computer sections">
+        <button class="side-tab active" type="button" role="tab" data-tab="plan">Plan</button>
+        <button class="side-tab" type="button" role="tab" data-tab="steps">Steps</button>
+        <button class="side-tab" type="button" role="tab" data-tab="files">Files</button>
+        <button class="side-tab" type="button" role="tab" data-tab="skills">Skills</button>
+        <button class="side-tab" type="button" role="tab" data-tab="memory">Memory</button>
+        <button class="side-tab" type="button" role="tab" data-tab="mcp">MCP</button>
+        <button class="side-tab" type="button" role="tab" data-tab="providers">Providers</button>
+      </nav>
+
+      <div class="computer-body">
+        <section class="panel-section" data-pane="plan" id="pane-plan">
+          <div id="plan" class="plan"><p class="empty">No plan yet.</p></div>
+        </section>
+
+        <section class="panel-section" data-pane="steps" id="pane-steps" hidden>
+          <div id="steps" class="steps"><p class="empty">No steps yet.</p></div>
+        </section>
+
+        <section class="panel-section" data-pane="files" id="pane-files" hidden>
+          <div id="files" class="files"><p class="empty">No files yet.</p></div>
+          <div id="file-bar" class="file-bar" hidden>
+            <span id="file-name"></span>
+            <a id="file-download" class="file-download" href="#" download title="Download this file to your computer">Download</a>
+            <button id="file-close" type="button">Close</button>
+          </div>
+          <pre id="file-view" class="file-view" hidden></pre>
+        </section>
+
+        <section class="panel-section" data-pane="skills" id="pane-skills" hidden>
+          <form id="skill-form" class="skill-form" autocomplete="off">
+            <input id="skill-ref" type="text" placeholder="GitHub URL or owner/repo" aria-label="Add skill from GitHub" />
+            <button type="submit">Add</button>
+          </form>
+          <div id="skill-choices" class="skill-choices" hidden></div>
+          <p id="skill-msg" class="skill-msg" hidden></p>
+          <form id="skill-search-form" class="skill-form skill-search-form" autocomplete="off">
+            <input id="skill-search" type="text" placeholder="Search skills on GitHub..." aria-label="Search skills on GitHub" />
+            <button type="submit">Find</button>
+          </form>
+          <div id="skill-results" class="skill-results" hidden></div>
+          <div id="skills" class="skills"><p class="empty">No skills yet.</p></div>
+        </section>
+
+        <section class="panel-section" data-pane="memory" id="pane-memory" hidden>
+          <div id="memory-list" class="memory-list"><p class="empty">No memories yet.</p></div>
+          <form id="memory-form" class="skill-form" autocomplete="off">
+            <input id="memory-input" type="text" placeholder="Add a memory note..." aria-label="Add a memory note" />
+            <button type="submit">Save</button>
+          </form>
+          <p id="memory-msg" class="skill-msg" hidden></p>
+
+          <form id="memory-upload-form" class="skill-form" autocomplete="off">
+            <input id="memory-file" type="file" accept=".md,.txt,.markdown,text/plain,text/markdown" aria-label="Upload a memory file" />
+            <button type="submit">Upload</button>
+          </form>
+
+          <form id="memory-search-form" class="skill-form skill-search-form" autocomplete="off">
+            <input id="memory-search" type="text" placeholder="Search memory files on GitHub..." aria-label="Search memory files on GitHub" />
+            <button type="submit">Find</button>
+          </form>
+          <div id="memory-results" class="skill-results" hidden></div>
+
+          <p class="side-hint">Memory notes are saved in <code>workspace/MEMORY.md</code>. The agent reads them in every chat. Upload a <code>.md</code> or <code>.txt</code> file (max 300 KB), or import a memory file (MEMORY.md, CLAUDE.md, AGENTS.md, memory/*.md) from GitHub.</p>
+        </section>
+
+        <section class="panel-section" data-pane="mcp" id="pane-mcp" hidden>
+          <div id="mcp-list" class="mcp-list"><p class="empty">No MCP servers connected.</p></div>
+          <div class="side-actions">
+            <button id="mcp-refresh" class="side-btn" type="button">Refresh</button>
+          </div>
+          <p class="side-hint">Add servers in <code>.mcp.json</code> (local <code>command</code> or remote <code>url</code>), then restart the server and press Refresh.</p>
+        </section>
+
+        <section class="panel-section" data-pane="providers" id="pane-providers" hidden>
+          <div id="provider-list" class="provider-list"><p class="empty">Loading providers...</p></div>
+          <form id="public-search-form" class="skill-form skill-search-form" autocomplete="off">
+            <input id="public-search" type="text" placeholder="Search public models (free, llama, qwen...)" aria-label="Search public models" />
+            <button type="submit">Find public</button>
+          </form>
+          <div id="public-results" class="provider-models" hidden></div>
+          <form id="provider-form" class="provider-form" autocomplete="off">
+            <input id="provider-key" type="password" placeholder="API key" aria-label="Provider API key" />
+            <input id="provider-url" type="text" placeholder="Provider link ending with /v1 (if the key is not recognized)" aria-label="Provider link ending with /v1" />
+            <input id="provider-name" type="text" placeholder="Name (optional)" aria-label="Provider name" />
+            <div class="provider-actions">
+              <button id="provider-fetch" type="button" class="side-btn">Fetch models</button>
+              <button id="provider-save" type="submit" class="side-btn provider-save">Save and use</button>
+            </div>
+          </form>
+          <div id="provider-models" class="provider-models" hidden></div>
+          <p id="provider-msg" class="provider-msg" hidden></p>
+          <p class="side-hint">Put only the API key: the server tries known worldwide providers (OpenAI, OpenRouter, Groq, Gemini, Mistral, DeepSeek, xAI, Together, Fireworks, Cerebras, Nebius, Kilo and more) and finds the models. If the key is not recognized, put the provider link ending with <code>/v1</code>, for example <code>https://api.example.com/v1</code>.</p>
+        </section>
+      </div>
+    </aside>
+
+    <main class="chat">
+      <header class="chat-header">
+        <button id="sidebar-open" class="sidebar-open" type="button" title="Show Manus's Computer" aria-label="Show Manus's Computer">☰</button>
+        <canvas id="orb" class="orb" width="112" height="112" aria-hidden="true"></canvas>
+      </header>
+
+      <div id="warp-bar" class="warp-bar" hidden>
+        <span id="warp-text" class="warp-text">WARP proxy: off</span>
+        <button id="warp-btn" class="warp-btn" type="button">Connect with WARP</button>
+        <button id="warp-off" class="warp-off" type="button" hidden>Turn off</button>
+      </div>
+
+      <section id="messages" class="messages" aria-live="polite">
+        <div class="welcome" id="welcome">
+          <h2>Give an agent a task</h2>
+          <p>Manus makes a plan, uses tools (shell, Python, files, web), and shows every step in the computer sidebar. Type a task below and press Enter.</p>
+        </div>
+      </section>
+
+      <form id="chat-form" class="composer" autocomplete="off">
+        <div id="attachments" class="attachments" hidden></div>
+        <button id="attach-btn" class="attach-btn" type="button" title="Attach files (any type, any size)" aria-label="Attach files">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-8.49 8.49a5 5 0 0 1-7.07-7.07l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.49a2 2 0 0 1-2.83-2.83l8.49-8.49"/></svg>
+        </button>
+        <input id="file-input" type="file" multiple hidden />
+        <textarea
+          id="input"
+          rows="1"
+          placeholder="Write a task..."
+          aria-label="Your message"
+          maxlength="4000"
+        ></textarea>
+        <button id="send" type="submit">Send</button>
+      </form>
+    </main>
+  </div>
+
+  <script src="/orb.js" defer></script>
+  <script src="/app.js" defer></script>
+</body>
+</html>
