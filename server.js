@@ -152,6 +152,11 @@ const KNOWN_PROVIDERS = [
   { name: 'Hugging Face', baseUrl: 'https://router.huggingface.co/v1' },
   { name: 'Ollama (local)', baseUrl: 'http://127.0.0.1:11434/v1', keyless: true },
   { name: 'LM Studio (local)', baseUrl: 'http://127.0.0.1:1234/v1', keyless: true },
+  { name: 'vLLM (local)', baseUrl: 'http://127.0.0.1:8000/v1', keyless: true },
+  { name: 'LocalAI (local)', baseUrl: 'http://127.0.0.1:8080/v1', keyless: true },
+  { name: 'Jan (local)', baseUrl: 'http://127.0.0.1:1337/v1', keyless: true },
+  { name: 'GPT4All (local)', baseUrl: 'http://127.0.0.1:4891/v1', keyless: true },
+  { name: 'text-gen-webui (local)', baseUrl: 'http://127.0.0.1:5000/v1', keyless: true },
 ];
 
 const PROVIDERS_FILE = path.join(ROOT, 'providers.json');
