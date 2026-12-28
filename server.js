@@ -18,7 +18,7 @@ import { browserInfo } from './browser.js';
 import { addNotes, fetchMemoryFileFromGithub, findMemoryFilesOnGithub, readNotes, textToNotes, writeNotes } from './memory.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const PUBLIC_DIR = path.join(ROOT, 'public');
+const PUBLIC_DIR = path.join(ROOT, 'web');
 // The Manus agent works inside this folder.
 const WORKSPACE_DIR = path.join(ROOT, 'workspace');
 fs.mkdirSync(WORKSPACE_DIR, { recursive: true });
