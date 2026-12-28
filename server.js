@@ -748,9 +748,19 @@ async function handleAgent(req, res) {
   } catch (err) {
     console.error('Manus task failed:', err?.message || err);
     let message = typeof err?.message === 'string' ? err.message : '';
+    if (
+      !AI_API_KEY &&
+      /auth|cookie|credential|unauthorized|401|403/i.test(message)
+    ) {
+      message = `This model needs an API key. Add a key for ${AI_PROVIDER_NAME} in the Providers panel, then press "Save and use".`;
+    }
     if (err?.name === 'AbortError') {
       send({ type: 'error', error: 'The AI service took too long to answer.' });
-    } else if (message.startsWith('The AI service') || message.startsWith('WARP proxy')) {
+    } else if (
+      message.startsWith('The AI service') ||
+      message.startsWith('WARP proxy') ||
+      message.startsWith('This model needs')
+    ) {
       send({ type: 'error', error: message });
     } else if (err?.status === 400) {
       send({ type: 'error', error: message || 'Bad request.' });
@@ -814,11 +824,19 @@ async function handleChat(req, res) {
       sendJson(res, 400, { error: err.message });
       return;
     }
-    const message = typeof err?.message === 'string' ? err.message : '';
+    let message = typeof err?.message === 'string' ? err.message : '';
+    // Make auth errors understandable when no key is set.
+    if (
+      !AI_API_KEY &&
+      /auth|cookie|credential|unauthorized|401|403/i.test(message)
+    ) {
+      message = `This model needs an API key. Add a key for ${AI_PROVIDER_NAME} in the Providers panel, then press "Save and use".`;
+    }
     if (
       message.startsWith('The AI service') ||
       message.startsWith('All sub-agents failed') ||
-      message.startsWith('WARP proxy')
+      message.startsWith('WARP proxy') ||
+      message.startsWith('This model needs')
     ) {
       sendJson(res, 502, { error: message });
       return;
