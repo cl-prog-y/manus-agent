@@ -34,9 +34,13 @@ export function findWarpCli() {
   for (const dir of (env.PATH || env.Path || '').split(path.delimiter)) {
     if (dir) candidates.push(path.join(dir, 'warp-cli.exe'));
   }
-  // Linux (including WSL): warp-cli is in PATH or /usr/local/bin
+  // Linux (including WSL): warp-cli is in PATH or common locations.
+  // Do not check 'warp-cli' as a relative path; it would only match the
+  // current working directory. Check every PATH entry instead.
   if (env.PATH) {
-    candidates.push('warp-cli');
+    for (const dir of env.PATH.split(path.delimiter)) {
+      if (dir) candidates.push(path.join(dir, 'warp-cli'));
+    }
     candidates.push('/usr/local/bin/warp-cli');
     candidates.push('/usr/bin/warp-cli');
     candidates.push('/snap/bin/warp-cli');
