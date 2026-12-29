@@ -11,6 +11,7 @@ const warpBar = document.getElementById('warp-bar');
 const warpText = document.getElementById('warp-text');
 const warpBtn = document.getElementById('warp-btn');
 const warpOffBtn = document.getElementById('warp-off');
+const warpHeaderStatus = document.getElementById('warp-header-status');
 const computer = document.getElementById('computer');
 const computerStatus = document.getElementById('computer-status');
 const planEl = document.getElementById('plan');
@@ -1310,6 +1311,7 @@ modeSelect.addEventListener('change', () => {
 function renderWarp(state) {
   if (!state) {
     warpBar.hidden = true;
+    if (warpHeaderStatus) warpHeaderStatus.textContent = 'WARP: off';
     return;
   }
   warpBar.hidden = false;
@@ -1319,6 +1321,7 @@ function renderWarp(state) {
     warpBtn.textContent = 'Install WARP';
     warpBtn.dataset.action = 'install';
     warpOffBtn.hidden = true;
+    if (warpHeaderStatus) warpHeaderStatus.textContent = 'WARP: not installed';
     return;
   }
   warpBtn.dataset.action = 'connect';
@@ -1326,12 +1329,14 @@ function renderWarp(state) {
     warpText.textContent = `WARP proxy: on${state.ip ? ` - IP ${state.ip}` : ''}`;
     warpBtn.textContent = 'New IP';
     warpOffBtn.hidden = false;
+    if (warpHeaderStatus) warpHeaderStatus.textContent = `WARP: on${state.ip ? ` (${state.ip})` : ''}`;
   } else {
     warpText.textContent = state.connected
       ? 'WARP proxy: off (WARP is connected)'
       : 'WARP proxy: off';
     warpBtn.textContent = 'Connect with WARP';
     warpOffBtn.hidden = true;
+    if (warpHeaderStatus) warpHeaderStatus.textContent = 'WARP: off';
   }
 }
 
