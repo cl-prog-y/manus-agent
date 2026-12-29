@@ -1,0 +1,11 @@
+node_modules/
+.env
+workspace/
+android/
+ManusAgent.apk
+*.log
+*.apk
+.git/
+.freebuff/
+.DS_Store
+# force rebuild

@@ -15,12 +15,13 @@ import { runManus } from './agent.js';
 import { findSkillsOnGithub, installSkillFromGithub, searchGithubRepos, SkillStore } from './skills.js';
 import { McpManager } from './mcp.js';
 import { browserInfo } from './browser.js';
+import { CONTAINER_IMAGES, CONTAINER_VARIANTS, createContainer, detectRuntime, execInContainer, ensureImage, isDockerAvailable, isUdockerAvailable, listContainers, pullImage, removeContainer, runInSandbox, stopContainer } from './container.js';
 import { addNotes, fetchMemoryFileFromGithub, findMemoryFilesOnGithub, readNotes, textToNotes, writeNotes } from './memory.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'web');
 // The Manus agent works inside this folder.
-const WORKSPACE_DIR = path.join(ROOT, 'workspace');
+const WORKSPACE_DIR = process.env.DATA_DIR || path.join(ROOT, 'workspace');
 fs.mkdirSync(WORKSPACE_DIR, { recursive: true });
 // Reusable skill instructions (skills/<name>/SKILL.md).
 const skills = new SkillStore(path.join(ROOT, 'skills'));
@@ -955,6 +956,106 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // ---------- Container sandbox endpoints ----------
+  if (pathname === '/api/containers') {
+    if (req.method === 'GET') {
+      const runtime = await detectRuntime();
+      const containers = runtime ? await listContainers({ runtime }) : [];
+      sendJson(res, 200, {
+        runtime,
+        dockerAvailable: await isDockerAvailable(),
+        udockerAvailable: await isUdockerAvailable(),
+        variants: CONTAINER_VARIANTS,
+        images: CONTAINER_IMAGES,
+        containers,
+      });
+      return;
+    }
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'GET, POST');
+      sendJson(res, 405, { error: 'Use GET or POST for this path.' });
+      return;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(await readBody(req));
+    } catch {
+      sendJson(res, 400, { error: 'The request body must be valid JSON.' });
+      return;
+    }
+    const action = typeof parsed?.action === 'string' ? parsed.action : '';
+    const runtime = (await detectRuntime()) || 'docker';
+    try {
+      if (action === 'pull') {
+        const variant = typeof parsed?.variant === 'string' ? parsed.variant : '';
+        const result = await pullImage(variant, runtime);
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+      if (action === 'create') {
+        const variant = typeof parsed?.variant === 'string' ? parsed.variant : '';
+        const name = typeof parsed?.name === 'string' ? parsed.name : '';
+        const result = await createContainer(variant, { name, workspace: WORKSPACE_DIR, runtime });
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+      if (action === 'exec') {
+        const id = typeof parsed?.id === 'string' ? parsed.id : '';
+        const command = typeof parsed?.command === 'string' ? parsed.command : '';
+        if (!id || !command) {
+          sendJson(res, 400, { error: 'Send "id" and "command".' });
+          return;
+        }
+        const result = await execInContainer(id, command, { runtime, timeoutMs: parsed?.timeoutMs || 60_000 });
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+      if (action === 'run') {
+        // Run a command in a fresh sandbox and clean up.
+        const variant = typeof parsed?.variant === 'string' ? parsed.variant : '';
+        const command = typeof parsed?.command === 'string' ? parsed.command : '';
+        if (!variant || !command) {
+          sendJson(res, 400, { error: 'Send "variant" and "command".' });
+          return;
+        }
+        const result = await runInSandbox(variant, command, { workspace: WORKSPACE_DIR, runtime, timeoutMs: parsed?.timeoutMs || 120_000 });
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+      if (action === 'stop') {
+        const id = typeof parsed?.id === 'string' ? parsed.id : '';
+        if (!id) {
+          sendJson(res, 400, { error: 'Send "id".' });
+          return;
+        }
+        const result = await stopContainer(id, { runtime });
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+      if (action === 'remove') {
+        const id = typeof parsed?.id === 'string' ? parsed.id : '';
+        if (!id) {
+          sendJson(res, 400, { error: 'Send "id".' });
+          return;
+        }
+        const result = await removeContainer(id, { runtime });
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+      if (action === 'ensure') {
+        const variant = typeof parsed?.variant === 'string' ? parsed.variant : '';
+        const result = await ensureImage(variant, { runtime });
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+      sendJson(res, 400, { error: `Unknown action: ${action}. Use: pull, create, exec, run, stop, remove, ensure.` });
+    } catch (err) {
+      console.error('Container error:', err?.message || err);
+      sendJson(res, 502, { error: err?.message || 'Container operation failed.' });
+    }
+    return;
+  }
+
   if (pathname === '/api/providers') {
     if (req.method === 'GET') {
       const store = loadProviderStore();
@@ -1668,6 +1769,83 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     await handleChat(req, res);
+    return;
+  }
+
+  // ---------- Terminal / sandbox API ----------
+  if (pathname === '/api/terminal') {
+    if (req.method === 'POST') {
+      let parsed;
+      try {
+        parsed = JSON.parse(await readBody(req));
+      } catch {
+        sendJson(res, 400, { error: 'The request body must be valid JSON.' });
+        return;
+      }
+      const command = typeof parsed?.command === 'string' ? parsed.command : '';
+      if (!command.trim()) {
+        sendJson(res, 400, { error: 'Send a "command" to run.' });
+        return;
+      }
+      const timeoutMs = Number(parsed?.timeoutMs) || 60_000;
+      const { spawn } = await import('node:child_process');
+      const proc = spawn('sh', ['-c', command], {
+        cwd: WORKSPACE_DIR,
+        windowsHide: true,
+        timeout: timeoutMs,
+      });
+      let stdout = '';
+      let stderr = '';
+      proc.stdout.on('data', (d) => { stdout += d.toString(); });
+      proc.stderr.on('data', (d) => { stderr += d.toString(); });
+      proc.on('close', (code) => {
+        sendJson(res, 200, {
+          ok: code === 0,
+          code: code ?? -1,
+          stdout: stdout.slice(0, 50_000),
+          stderr: stderr.slice(0, 50_000),
+          cwd: WORKSPACE_DIR,
+        });
+      });
+      proc.on('error', (err) => {
+        sendJson(res, 502, { error: err?.message || 'Command failed to start.' });
+      });
+      return;
+    }
+    sendJson(res, 405, { error: 'Use POST for this path.' });
+    return;
+  }
+
+  if (pathname === '/api/terminal/info') {
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET');
+      sendJson(res, 405, { error: 'Use GET for this path.' });
+      return;
+    }
+    // Check available storage.
+    let storage = { path: WORKSPACE_DIR, total: 0, used: 0, free: 0 };
+    try {
+      const { execFile } = await import('node:child_process');
+      execFile('df', ['-B1', WORKSPACE_DIR], { timeout: 5000 }, (err, stdout) => {
+        if (err) {
+          sendJson(res, 200, { storage, node: process.version, platform: process.platform, arch: process.arch });
+          return;
+        }
+        const lines = stdout.trim().split('\n');
+        if (lines.length >= 2) {
+          const parts = lines[1].split(/\s+/);
+          storage = {
+            path: WORKSPACE_DIR,
+            total: Number(parts[1]) || 0,
+            used: Number(parts[2]) || 0,
+            free: Number(parts[3]) || 0,
+          };
+        }
+        sendJson(res, 200, { storage, node: process.version, platform: process.platform, arch: process.arch });
+      });
+    } catch {
+      sendJson(res, 200, { storage, node: process.version, platform: process.platform, arch: process.arch });
+    }
     return;
   }
 

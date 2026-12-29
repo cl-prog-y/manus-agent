@@ -143,6 +143,21 @@
         <button id="warp-off" class="warp-off" type="button" hidden>Turn off</button>
       </div>
 
+      <div id="browser-bar" class="browser-bar">
+        <div class="browser-head">
+          <span class="browser-title">Browser / Terminal</span>
+          <input id="browser-url" class="browser-url" type="text" placeholder="URL or command..." aria-label="Browser URL or terminal command" />
+          <button id="browser-go" class="browser-go" type="button">Go</button>
+          <button id="browser-min" class="browser-min" type="button" title="Minimize">_</button>
+        </div>
+        <div id="browser-body" class="browser-body">
+          <iframe id="browser-frame" class="browser-frame" src="about:blank"></iframe>
+          <div id="browser-terminal" class="browser-terminal" hidden>
+            <pre id="browser-terminal-output" class="browser-terminal-output"></pre>
+          </div>
+        </div>
+      </div>
+
       <section id="messages" class="messages" aria-live="polite">
         <div class="welcome" id="welcome">
           <h2>Give an agent a task</h2>

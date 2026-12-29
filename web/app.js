@@ -59,6 +59,8 @@ const publicResults = document.getElementById('public-results');
 const attachBtn = document.getElementById('attach-btn');
 const fileInput = document.getElementById('file-input');
 const attachmentsEl = document.getElementById('attachments');
+const browserMinimize = document.getElementById('browser-min');
+const browserGo = document.getElementById('browser-go');
 let attachments = [];
 let uploading = [];
 let activeTab = 'plan';
@@ -1326,6 +1328,83 @@ warpBtn.addEventListener('click', () => {
 warpOffBtn.addEventListener('click', () => warpAction('/api/warp/off', 'WARP: turning off...'));
 
 fileClose.addEventListener('click', hideFile);
+
+// ---------- browser / terminal panel ----------
+
+let browserMinimized = false;
+
+function scrollToBottomChat() {
+  const messagesEl = document.getElementById('messages');
+  if (messagesEl) messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+function renderBrowserTerminalOutput(text) {
+  const termEl = document.getElementById('browser-terminal-output');
+  if (!termEl) return;
+  termEl.textContent = text;
+  const browserBody = document.getElementById('browser-body');
+  if (browserBody) {
+    browserBody.classList.remove('minimized');
+    browserMinimized = false;
+  }
+  scrollToBottomChat();
+}
+
+if (browserMinimize) {
+  browserMinimize.addEventListener('click', () => {
+    const browserBody = document.getElementById('browser-body');
+    if (!browserBody) return;
+    browserMinimized = !browserMinimized;
+    browserBody.classList.toggle('minimized', browserMinimized);
+    browserMinimize.textContent = browserMinimized ? '□' : '_';
+  });
+}
+
+if (browserGo) {
+  browserGo.addEventListener('click', async () => {
+    const urlEl = document.getElementById('browser-url');
+    const url = urlEl ? (urlEl.value || '').trim() : '';
+    if (!url) return;
+    urlEl.value = '';
+    urlEl.disabled = true;
+    if (browserMinimize) browserMinimize.disabled = true;
+    const frame = document.getElementById('browser-frame');
+    // If input starts with http:// or https://, navigate iframe to that URL
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      if (frame) {
+        frame.src = url;
+        renderBrowserTerminalOutput('Navigated to: ' + url);
+      }
+    } else {
+      // Otherwise, run as terminal command
+      try {
+        const res = await fetch('/api/terminal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ command: url, timeoutMs: 30000 }),
+        });
+        const data = await res.json();
+        let output = '';
+        if (data && data.stdout) output += data.stdout.slice(0, 2000);
+        if (data && data.stderr) output += '\nSTDERR: ' + data.stderr.slice(0, 200);
+        if (data && data.code !== undefined) output += '\nExit code: ' + (data.code || 0);
+        renderBrowserTerminalOutput(output || 'No output.');
+        if (browserMinimized) {
+          const browserBody = document.getElementById('browser-body');
+          if (browserBody) {
+            browserBody.classList.add('minimized');
+            browserMinimized = true;
+            if (browserMinimize) browserMinimize.textContent = '_';
+          }
+        }
+      } catch {
+        renderBrowserTerminalOutput('Error running command.');
+      }
+    }
+    urlEl.disabled = false;
+    if (browserMinimize) browserMinimize.disabled = false;
+  });
+}
 
 // ---------- sidebar: tabs, memory, MCP ----------
 

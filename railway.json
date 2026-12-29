@@ -1,0 +1,23 @@
+{
+  "$schema": "https://railway.app/schema.json",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "deploy": {
+    "port": 3000,
+    "restartPolicy": "always"
+  },
+  "environments": [],
+  "variables": {
+    "DATA_DIR": "/data/workspace"
+  },
+  "volumes": [
+    {
+      "mountPath": "/data/workspace",
+      "name": "workspace-storage"
+    }
+  ],
+  "template": {
+    "healthcheckPath": "/api/info"
+  }
+}

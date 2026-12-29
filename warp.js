@@ -18,25 +18,31 @@ export const WARP_PROXY = `${PROXY_HOST}:${PROXY_PORT}`;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Check if passwordless sudo is available. */
+export function hasPasswordlessSudo() {
+  return new Promise((resolve) => {
+    execFile('sudo', ['-n', 'true'], { timeout: 5000, windowsHide: false }, (err) => {
+      resolve(!err);
+    });
+  });
+}
+
+/** Find the warp-cli binary path. */
 export function findWarpCli() {
   const env = process.env;
   const candidates = [];
-  if (env.ProgramFiles) {
-    candidates.push(path.join(env.ProgramFiles, 'Cloudflare', 'Cloudflare WARP', 'warp-cli.exe'));
-  }
-  if (env['ProgramFiles(x86)']) {
-    candidates.push(path.join(env['ProgramFiles(x86)'], 'Cloudflare', 'Cloudflare WARP', 'warp-cli.exe'));
+  // Windows candidates (ProgramFiles, ProgramFiles(x86), LOCALAPPDATA, PATH).
+  for (const base of [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA]) {
+    if (!base) continue;
+    candidates.push(path.join(base, 'Cloudflare', 'Cloudflare WARP', 'warp-cli.exe'));
   }
   if (env.LOCALAPPDATA) {
-    candidates.push(path.join(env.LOCALAPPDATA, 'Cloudflare', 'Cloudflare WARP', 'warp-cli.exe'));
     candidates.push(path.join(env.LOCALAPPDATA, 'Programs', 'Cloudflare', 'Cloudflare WARP', 'warp-cli.exe'));
   }
   for (const dir of (env.PATH || env.Path || '').split(path.delimiter)) {
     if (dir) candidates.push(path.join(dir, 'warp-cli.exe'));
   }
-  // Linux (including WSL): warp-cli is in PATH or common locations.
-  // Do not check 'warp-cli' as a relative path; it would only match the
-  // current working directory. Check every PATH entry instead.
+  // Linux (including WSL): warp-cli in PATH, common locations, or extracted.
   if (env.PATH) {
     for (const dir of env.PATH.split(path.delimiter)) {
       if (dir) candidates.push(path.join(dir, 'warp-cli'));
@@ -45,6 +51,12 @@ export function findWarpCli() {
     candidates.push('/usr/bin/warp-cli');
     candidates.push('/snap/bin/warp-cli');
   }
+  const home = process.env.HOME || '.';
+  const localDir = path.join(home, '.local', 'cloudflare-warp');
+  candidates.push(path.join(localDir, 'bin', 'warp-cli'));
+  candidates.push(path.join(localDir, 'usr', 'bin', 'warp-cli'));
+  candidates.push(path.join(localDir, 'usr', 'local', 'bin', 'warp-cli'));
+
   for (const file of candidates) {
     try {
       if (fs.existsSync(file)) return file;
@@ -69,6 +81,7 @@ function runWarp(cli, args, timeoutMs = 60_000) {
   });
 }
 
+/** Get WARP status. */
 export async function getWarpStatus() {
   const cli = findWarpCli();
   if (!cli) {
@@ -85,6 +98,7 @@ export async function getWarpStatus() {
 }
 
 // Download the WARP installer from Cloudflare and run it with a UAC prompt.
+/** Install WARP. */
 export async function installWarp() {
   if (findWarpCli()) return { already: true };
 
@@ -134,40 +148,102 @@ export async function installWarp() {
     }
     throw new Error('WARP installed, but warp-cli.exe was not found. Restart the computer and try again.');
   } else if (process.platform === 'linux') {
-    // Linux: install via apt-get (requires sudo)
-    const installCmd = [
-      'curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor --output /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg',
-      'echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list',
-      'sudo apt-get update -qq',
-      'sudo apt-get install -y cloudflare-warp',
-    ].join(' && ');
+    // Linux: prefer apt-get with sudo when passwordless sudo is available.
+    const sudoOk = await hasPasswordlessSudo();
+    if (sudoOk) {
+      const installCmd = [
+        'curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor --output /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg',
+        'echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list',
+        'sudo apt-get update -qq',
+        'sudo apt-get install -y cloudflare-warp',
+      ].join(' && ');
 
-    await new Promise((resolve, reject) => {
-      execFile(
-        'bash',
-        ['-c', installCmd],
-        { timeout: 900_000, windowsHide: false },
-        (err, stdout, stderr) => {
+      await new Promise((resolve, reject) => {
+        execFile(
+          'bash',
+          ['-c', installCmd],
+          { timeout: 900_000, windowsHide: false },
+          (err, stdout, stderr) => {
+            if (err) {
+              const exitCode = typeof err.code === 'number' ? err.code : -1;
+              reject(new Error(`WARP installation failed (exit ${exitCode}). ${stderr || err.message}. Make sure you have sudo access.`));
+              return;
+            }
+            resolve(`${stdout || ''}${stderr || ''}`);
+          }
+        );
+      });
+
+      for (let i = 0; i < 20; i += 1) {
+        if (findWarpCli()) return { installed: true, method: 'apt' };
+        await sleep(1000);
+      }
+      throw new Error('WARP installed, but warp-cli was not found. Run "warp-cli --version" in a terminal to check.');
+    }
+
+    // Non-sudo fallback: download the .deb from Cloudflare's repo and extract it
+    // into a user-local directory. The daemon still needs root to run, but the CLI
+    // binary becomes available for detection and manual use.
+    try {
+      // Fetch the Packages file to find the exact .deb filename (includes version).
+      const codename = 'noble';
+      const pkgUrl = `https://pkg.cloudflareclient.com/dists/${codename}/main/binary-amd64/Packages`;
+      const packagesText = await new Promise((resolve, reject) => {
+        https.get(pkgUrl, { timeout: 15_000 }, (res) => {
+          let body = '';
+          res.on('data', (c) => { body += c; });
+          res.on('end', () => resolve(body));
+        }).on('error', reject);
+      });
+      // Find the .deb filename for cloudflare-warp.
+      let filename = '';
+      for (const line of packagesText.split('\n')) {
+        if (line.startsWith('Filename:') && line.includes('cloudflare-warp')) {
+          filename = line.slice(9).trim();
+          break;
+        }
+      }
+      if (!filename) throw new Error('Could not find a WARP package in the Cloudflare repository.');
+      const debUrl = `https://pkg.cloudflareclient.com/${filename}`;
+      const res = await fetch(debUrl, { redirect: 'follow', signal: AbortSignal.timeout(900_000) });
+      if (!res.ok) throw new Error(`Could not download the WARP package (status ${res.status}).`);
+      const data = Buffer.from(await res.arrayBuffer());
+      if (data.length < 5_000_000) throw new Error('The WARP package download was not valid.');
+      const dir = path.join(process.env.HOME || '.', '.local', 'cloudflare-warp');
+      fs.mkdirSync(dir, { recursive: true });
+      const debPath = path.join(dir, 'cloudflare-warp.deb');
+      fs.writeFileSync(debPath, data);
+      await new Promise((resolve, reject) => {
+        execFile('dpkg-deb', ['-x', debPath, dir], { timeout: 300_000, windowsHide: false }, (err, stdout, stderr) => {
           if (err) {
-            const exitCode = typeof err.code === 'number' ? err.code : -1;
-            reject(new Error(`WARP installation failed (exit ${exitCode}). ${stderr || err.message}. Make sure you have sudo access.`));
+            reject(new Error(`Could not extract the WARP package: ${stderr || err.message}`));
             return;
           }
           resolve(`${stdout || ''}${stderr || ''}`);
-        }
+        });
+      });
+      try { fs.unlinkSync(debPath); } catch { /* ignore */ }
+      for (let i = 0; i < 10; i += 1) {
+        if (findWarpCli()) return { installed: true, method: 'extract', local: true, note: 'Extracted without sudo. The WARP daemon still needs root to run; start it with sudo or install via apt for full functionality.' };
+        await sleep(500);
+      }
+      throw new Error('WARP package extracted, but warp-cli was not found inside it.');
+    } catch (fallbackErr) {
+      const err = new Error(
+        `WARP is not installed and sudo is not available (passwordless). ` +
+        `Install it manually with: sudo apt-get install -y cloudflare-warp  (after adding the Cloudflare repo). ` +
+        `See https://developers.cloudflare.com/cloudflare-one/connections/connect-devices/warp/download-warp/. ` +
+        `Fallback error: ${fallbackErr?.message || fallbackErr}`
       );
-    });
-
-    for (let i = 0; i < 20; i += 1) {
-      if (findWarpCli()) return { installed: true };
-      await sleep(1000);
+      err.status = 400;
+      throw err;
     }
-    throw new Error('WARP installed, but warp-cli was not found. Run "warp-cli --version" in a terminal to check.');
   } else {
     throw new Error('Cloudflare WARP can only be installed on Windows or Linux.');
   }
 }
 
+/** Connect WARP. */
 export async function connectWarp() {
   const cli = findWarpCli();
   if (!cli) {
@@ -247,6 +323,7 @@ export async function connectWarp() {
   return { ip, log };
 }
 
+/** Disconnect WARP. */
 export async function disconnectWarp() {
   const cli = findWarpCli();
   if (!cli) return { ok: false };
@@ -315,6 +392,7 @@ function openTunnel(host, port, timeoutMs) {
 }
 
 // HTTPS request through the WARP proxy. Resolves { status, text }.
+/** Fetch via WARP proxy. */
 export async function fetchViaProxy(url, { method = 'GET', headers = {}, body = null, timeoutMs = 120_000 } = {}) {
   const target = new URL(url);
   if (target.protocol !== 'https:') {
