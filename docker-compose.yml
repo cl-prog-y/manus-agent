@@ -1,0 +1,24 @@
+version: '3'
+
+services:
+  chat:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - AI_API_KEY=${AI_API_KEY}
+      - AI_PROVIDER=${AI_PROVIDER:-gemini}
+      - DATA_DIR=/data/workspace
+    volumes:
+      - chat-data:/data/workspace
+
+  playit:
+    image: ghcr.io/playit-cloud/playit-agent:2.1
+    network_mode: host
+    environment:
+      - SECRET_KEY=${PLAYIT_SECRET_KEY}
+    restart: unless-stopped
+
+volumes:
+  chat-data:
