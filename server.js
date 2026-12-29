@@ -1884,17 +1884,4 @@ server.listen(PORT, HOST, () => {
     console.log(`AI provider: ${AI_PROVIDER_NAME}, model: ${AI_MODEL}`);
   }
   mcp.init().catch((err) => console.error('MCP start failed:', err?.message || err));
-
-// Start i2pd daemon for i2p status feature
-// i2pd will run in background; status checked via /api/i2p/status
-console.log('Starting i2pd daemon...');
-exec('i2pd --datadir /var/lib/i2pd --config /etc/i2pd/i2pd.cfg > /var/log/i2pd.log 2>&1 &', (err) => {
-  if (err) console.error('i2pd start error:', err?.message || err);
-  else console.log('i2pd daemon started, checking status in 3 seconds...');
-  setTimeout(() => {
-    fetch('http://127.0.0.1:7657/getnetstatus?filter=clients', { timeoutMs: 3000 })
-      .then(r => r.json().then(d => console.log('i2p initial status:', d.clients || 0, d.error || '')))
-      .catch(e => console.log('i2p not ready yet, will be checked on first request'));
-  }, 3000);
-});
 });

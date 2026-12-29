@@ -8,16 +8,14 @@ RUN apk add --no-cache docker-cli curl
 
 # Install I2P network (i2pd daemon) for i2p status feature.
 # i2pd is a C++ I2P router implementation.
+# Binary installed; daemon started on first /api/i2p/status request (see server.js).
 RUN apk add --no-cache i2pd curl
 
 # Create data directory for i2pd.
 RUN mkdir -p /var/lib/i2pd
 
-# Start i2pd on startup.
-# i2pd --datadir /var/lib/i2pd --config /etc/i2pd/i2pd.cfg
-# Default HTTP API: http://127.0.0.1:7657
-# Create default config if needed.
-RUN if [ ! -f /etc/i2pd/i2pd.cfg ]; then mkdir -p /etc/i2pd; fi
+# Config directory may need to exist for i2pd.
+RUN if [ ! -d /etc/i2pd ]; then mkdir -p /etc/i2pd; fi
 
 # Set working directory.
 WORKDIR /app
