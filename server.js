@@ -15,6 +15,7 @@ import { runManus } from './agent.js';
 import { findSkillsOnGithub, installSkillFromGithub, searchGithubRepos, SkillStore } from './skills.js';
 import { McpManager } from './mcp.js';
 import { browserInfo } from './browser.js';
+import { getI2PStatus } from './i2p.js';
 import { CONTAINER_IMAGES, CONTAINER_VARIANTS, createContainer, detectRuntime, execInContainer, ensureImage, isDockerAvailable, isUdockerAvailable, listContainers, pullImage, removeContainer, runInSandbox, stopContainer } from './container.js';
 import { addNotes, fetchMemoryFileFromGithub, findMemoryFilesOnGithub, readNotes, textToNotes, writeNotes } from './memory.js';
 
@@ -953,6 +954,21 @@ const server = http.createServer(async (req, res) => {
     await disconnectWarp();
     console.log('WARP proxy off.');
     sendJson(res, 200, { ok: true, enabled: false });
+    return;
+  }
+
+  if (pathname === '/api/i2p/status') {
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET');
+      sendJson(res, 405, { error: 'Use GET for this path.' });
+      return;
+    }
+    try {
+      const status = await getI2PStatus();
+      sendJson(res, 200, { ok: true, ...status, module: 'i2p' });
+    } catch (err) {
+      sendJson(res, 502, { error: err?.message || 'Could not get i2p status.' });
+    }
     return;
   }
 

@@ -12,6 +12,7 @@ const warpText = document.getElementById('warp-text');
 const warpBtn = document.getElementById('warp-btn');
 const warpOffBtn = document.getElementById('warp-off');
 const warpHeaderStatus = document.getElementById('warp-header-status');
+const i2pHeaderStatus = document.getElementById('i2p-header-status');
 const computer = document.getElementById('computer');
 const computerStatus = document.getElementById('computer-status');
 const planEl = document.getElementById('plan');
@@ -1350,6 +1351,21 @@ async function loadWarp() {
   }
 }
 
+async function loadI2P() {
+  try {
+    const response = await fetch('/api/i2p/status');
+    if (!response.ok) return;
+    const data = await response.json();
+    if (i2pHeaderStatus) {
+      i2pHeaderStatus.textContent = data.enabled
+        ? `I2P: on (${data.clients} clients)`
+        : 'I2P: off';
+    }
+  } catch {
+    // Leave I2P status as off.
+  }
+}
+
 async function warpAction(url, busyText) {
   warpBtn.disabled = true;
   warpText.textContent = busyText;
@@ -2244,4 +2260,5 @@ applyMode();
 loadInfo();
 loadModels();
 loadWarp();
+loadI2P();
 input.focus();
