@@ -1423,11 +1423,18 @@ if (browserGo) {
     urlEl.disabled = true;
     if (browserMinimize) browserMinimize.disabled = true;
     const frame = document.getElementById('browser-frame');
-    // If input starts with http:// or https://, navigate iframe to that URL
-    if (url.startsWith('http://') || url.startsWith('https://')) {
+    // If input looks like a URL (has a dot or starts with http), navigate iframe
+    let navUrl = url;
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      // Check if it looks like a URL (contains a dot and no spaces)
+      if (url.includes('.') && !url.includes(' ')) {
+        navUrl = 'https://' + url;
+      }
+    }
+    if (navUrl.startsWith('http://') || navUrl.startsWith('https://')) {
       if (frame) {
-        frame.src = url;
-        renderBrowserTerminalOutput('Navigated to: ' + url);
+        frame.src = navUrl;
+        renderBrowserTerminalOutput('Navigated to: ' + navUrl);
       }
     } else {
       // Otherwise, run as terminal command
