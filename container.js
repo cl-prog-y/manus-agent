@@ -1,7 +1,7 @@
 // Container sandbox support for the Manus agent.
 // Runs code in isolated Docker (or udocker) containers for Alpine, Debian, Kali.
 // Zero npm dependencies: uses child_process to call the container runtime.
-import { execFile } from 'node:child_process';
+import { execFile, exec } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
