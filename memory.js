@@ -32,8 +32,47 @@ export function textToNotes(text) {
   if (raw.length > MAX_MEMORY_FILE_BYTES) {
     throw new Error('That file is too large for memory (max 300 KB).');
   }
+  // Auto-detect and convert JSON, CSV, HTML, or plain text to notes.
+  let content = raw;
+  // JSON: extract string values as notes.
+  try {
+    const json = JSON.parse(raw);
+    const strings = [];
+    function collect(obj) {
+      if (typeof obj === 'string') strings.push(obj);
+      else if (Array.isArray(obj)) obj.forEach(collect);
+      else if (obj && typeof obj === 'object') Object.values(obj).forEach(collect);
+    }
+    collect(json);
+    if (strings.length > 0) content = strings.join('\n');
+  } catch {
+    // Not JSON: keep original.
+  }
+  // HTML: strip tags.
+  if (/<[a-zA-Z][^>]*>/.test(content)) {
+    content = content.replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<style[\s\S]*?<\/style>/gi, '')
+      .replace(/<[^>]+>/g, '\n')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"');
+  }
+  // CSV: convert rows to notes.
+  if (/^([^\n]*,){1,}/.test(content.trim())) {
+    const lines = content.split('\n').filter((l) => l.trim());
+    if (lines.length > 1) {
+      const header = lines[0].split(',').map((h) => h.trim());
+      const rows = lines.slice(1).map((row) => {
+        const cols = row.split(',').map((c) => c.trim());
+        return cols.map((c, i) => `${header[i] || `col${i}`}: ${c}`).join(', ');
+      });
+      content = rows.join('\n');
+    }
+  }
   const notes = [];
-  for (const block of raw.split(/\n\s*\n/)) {
+  for (const block of content.split(/\n\s*\n/)) {
     const lines = block
       .split('\n')
       .map((line) => line.trim())
