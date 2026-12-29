@@ -8,14 +8,22 @@ import { createToolContext, executeTool, makePlan, toolDefinitions, MAX_OBSERVE 
 
 const MAX_STEPS = Math.min(20, Math.max(3, Number(process.env.AGENT_MAX_STEPS) || 12));
 
-const PLANNER_PROMPT = [
-  'You are the planner of Manus, an AI agent that solves tasks with tools.',
-  'Break the user task into 2 to 5 short steps, in order.',
-  'Each step must name the tool that does the work: bash, python_execute, str_replace_editor, web_search, web_fetch or planning.',
-  'The last step is writing the final answer for the user.',
-  'Reply with JSON only, without code fences, in this exact shape:',
-  '{"title":"short plan title","steps":["step 1","step 2"]}',
-].join('\n');
+function plannerPrompt(skillCatalog, memoryText) {
+  return [
+    'You are the planner of Manus, an AI agent that solves tasks with tools.',
+    'Break the user task into 2 to 5 short steps, in order.',
+    'Each step must name the tool that does the work: bash, python_execute, str_replace_editor, web_search, web_fetch or planning.',
+    'The last step is writing the final answer for the user.',
+    'Respect the long-term memory notes below when planning. Use them as facts and preferences.',
+    'Consider all installed skills. Use the skills tool to load a skill when it fits a step.',
+    'Skills library (load with skills tool "get" when needed):',
+    skillCatalog || '(no skills installed)',
+    'Long-term memory (respect these notes):',
+    memoryText || '(no memories yet)',
+    'Reply with JSON only, without code fences, in this exact shape:',
+    '{"title":"short plan title","steps":["step 1","step 2"]}',
+  ].join('\n');
+}
 
 function systemPrompt(workspace, { skillCatalog = '(no skills installed)', mcpCount = 0, memoryText = '' } = {}) {
   return [
@@ -31,6 +39,8 @@ function systemPrompt(workspace, { skillCatalog = '(no skills installed)', mcpCo
     'Long-term memory (notes saved in earlier chats; use the memory tool to save, list or remove notes):',
     memoryText || '(no memories yet)',
     'How to work:',
+    '- Respect all long-term memory notes. They are facts and preferences from earlier chats. Use them when relevant.',
+    '- Use all installed skills. Load a skill with the skills tool (command "get") when it fits the task. Check the skills library before starting.',
     '- Do the task with tools; do not only describe it.',
     '- The plan is already created. Before you start a step, call planning with command "mark_step", step_index (0-based) and step_status "in_progress". When the step is done, mark it "completed".',
     '- Create and edit files in the working directory. Use str_replace_editor for file work and bash for commands.',
@@ -119,7 +129,7 @@ export async function runManus({
   try {
     const planMsg = await chat(
       [
-        { role: 'system', content: PLANNER_PROMPT },
+        { role: 'system', content: plannerPrompt(skillCatalog, memoryText) },
         { role: 'user', content: `${earlier ? `Earlier conversation:\n${earlier}\n\n` : ''}Task:\n${task.content}` },
       ],
       { timeoutMs: 45_000 }
