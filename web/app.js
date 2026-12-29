@@ -42,6 +42,9 @@ const mcpList = document.getElementById('mcp-list');
 const mcpRefresh = document.getElementById('mcp-refresh');
 const memoryUploadForm = document.getElementById('memory-upload-form');
 const memoryFile = document.getElementById('memory-file');
+const mcpSkillForm = document.getElementById('mcp-skill-form');
+const mcpSkillRef = document.getElementById('mcp-skill-ref');
+const mcpSkillMsg = document.getElementById('mcp-skill-msg');
 const memorySearchForm = document.getElementById('memory-search-form');
 const memorySearch = document.getElementById('memory-search');
 const memoryResults = document.getElementById('memory-results');
@@ -670,6 +673,15 @@ function hideSkillChoices() {
   skillChoices.replaceChildren();
 }
 
+function hideMcpSkillChoices() {
+  // No separate choice container for MCP pane; clear message.
+}
+
+function renderMcpSkillChoices(choices) {
+  mcpSkillMsg.hidden = false;
+  mcpSkillMsg.textContent = `This repo has ${choices.length} SKILL.md files. Pick one to install:`;
+}
+
 function renderSkillChoices(ref, choices) {
   skillChoices.replaceChildren();
   skillChoices.hidden = false;
@@ -753,6 +765,43 @@ skillForm.addEventListener('submit', (event) => {
   if (!ref) return;
   hideSkillChoices();
   installSkill(ref);
+});
+
+mcpSkillForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const ref = mcpSkillRef.value.trim();
+  if (!ref) return;
+  hideMcpSkillChoices();
+  mcpSkillMsg.hidden = false;
+  mcpSkillMsg.textContent = 'Looking for the skill...';
+  try {
+    const response = await fetch('/api/skills/install', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ref }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      mcpSkillMsg.hidden = false;
+      mcpSkillMsg.textContent = data?.error || 'Could not add the skill.';
+      return;
+    }
+    if (Array.isArray(data.choices) && data.choices.length > 0) {
+      mcpSkillMsg.hidden = false;
+      mcpSkillMsg.textContent = 'Pick a skill to install below.';
+      renderMcpSkillChoices(data.choices);
+      return;
+    }
+    hideMcpSkillChoices();
+    mcpSkillMsg.hidden = false;
+    mcpSkillMsg.textContent = `Added skill: ${data.skill.name}`;
+    mcpSkillRef.value = '';
+    refreshSkills();
+    refreshMcp();
+  } catch {
+    mcpSkillMsg.hidden = false;
+    mcpSkillMsg.textContent = 'Cannot reach the server.';
+  }
 });
 
 function installedSkillNames() {
@@ -1403,6 +1452,74 @@ if (browserGo) {
     }
     urlEl.disabled = false;
     if (browserMinimize) browserMinimize.disabled = false;
+  });
+}
+
+// ---------- sidebar: tabs, memory, MCP ----------
+
+
+for (const tab of sideTabs) {
+  tab.addEventListener('click', () => showTab(tab.dataset.tab));
+}
+
+
+// MCP select all and install ----------
+let mcpSelected = [];
+async function renderMcpSelectAll() {
+  const response = await fetch('/api/mcp');
+  const data = await response.json();
+  const servers = data.servers || [];
+  if (servers.length === 0) {
+    flashMemory('No MCP servers to install.');
+    return;
+  }
+  // Show checkboxes for each server.
+  const html = servers.map((s) => {
+    const checked = mcpSelected.includes(s.id) ? 'checked' : '';
+    return `<div class="mcp-item" style="margin-bottom: 8px;">
+      <input type="checkbox" id="mcp-${s.id}" class="mcp-checkbox" ${checked} data-id="${s.id}">
+      <label for="mcp-${s.id}" style="margin-left: 4px; color: var(--text); font-size: 12px;">${s.name}</label>
+    </div>`;
+  }).join('');
+  // Insert into a modal or sidebar panel.
+  const existing = document.getElementById('mcp-select-all');
+  if (existing) existing.remove();
+  const modal = document.createElement('div');
+  modal.id = 'mcp-select-all';
+  modal.className = 'skill-results';
+  modal.innerHTML = `
+    <div style="background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; max-width: 400px;" />
+    <h3 style="margin: 0 0 8px; font-size: 13px; color: var(--text);">Select MCP servers to install</h3>
+    ${html}
+    <div style="margin-top: 12px; display: flex; gap: 8px; justify-content: flex-end;">
+      <button id="mcp-select-all-btn" style="flex: 1; padding: 6px 10px; font-size: 12px;" />Select All</button>
+      <button id="mcp-install-btn" style="flex: 1; padding: 6px 10px; font-size: 12px; background: var(--accent); color: #fff;" />Install</button>
+    </div>
+  </div>`;
+  document.body.appendChild(modal);
+  // Select All logic.
+  document.getElementById('mcp-select-all-btn').addEventListener('click', () => {
+    const checkboxes = document.querySelectorAll('.mcp-checkbox');
+    checkboxes.forEach((cb) => { cb.checked = true; });
+  });
+  // Install logic.
+  document.getElementById('mcp-install-btn').addEventListener('click', async () => {
+    const checked = document.querySelectorAll('.mcp-checkbox:checked');
+    if (checked.length === 0) return;
+    flashMemory(`Installing ${checked.length} MCP server(s)...`);
+    const promises = Array.from(checked).map((cb) => {
+      const id = cb.dataset.id;
+      const server = servers.find((s) => s.id === id);
+      if (!server) return Promise.resolve();
+      return fetch('/api/mcp/install', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: server.id, name: server.name }),
+      });
+    });
+    await Promise.all(promises);
+    flashMemory('MCP servers installed.');
+    renderMcpSelectAll(); // Refresh list.
   });
 }
 
